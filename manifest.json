@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.0",
+  "id": "rona-mod-workshop",
+  "name": "공방",
+  "version": "1.0.0",
+  "tagline": "캐릭터 카드 · 로어북 · 코파일럿 제작",
+  "description": "캐릭터 카드 생성·편집, 카드 가져오기·내보내기, 로어북 관리, AI 코파일럿 초안 생성 및 보이스 연결 공방",
+  "icon": "book",
+  "accent": "#F59E0B",
+  "category": "creative",
+  "installKind": "miniapp",
+  "entry": "index.html",
+  "mode": "slot-override",
+  "slot": "workshop",
+  "repo": "Yun9409/rona-mod-workshop",
+  "minBridgeVersion": "1.4.0",
+  "permissions": ["characters", "voice", "llm", "images", "gallery", "storage.shared", "ui"]
+}
