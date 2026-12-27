@@ -1046,9 +1046,90 @@ export interface RonaWorkshopCharacterRecord {
   lorebook?: RonaWorkshopLorebookEntry[];
   assets?: RonaWorkshopAssetEntry[];
   voiceProfile?: RonaCharacterVoiceProfile;
+  worldviewId?: string;
   responseLang?: string;
   updatedAt?: string;
   [key: string]: unknown;
+}
+
+export interface RonaWorkshopWorldviewRecord {
+  id: string;
+  name: string;
+  description?: string;
+  scenario?: string;
+  systemPrompt?: string;
+  lorebook?: RonaWorkshopLorebookEntry[];
+  updatedAt?: string;
+  [key: string]: unknown;
+}
+
+export interface RonaWorkshopCopilotConflict {
+  id: string;
+  title: string;
+  detail?: string;
+  severity?: 'warning' | 'info' | string;
+}
+
+export interface RonaWorkshopCopilotLoreProposal {
+  tempId: string;
+  name: string;
+  category: 'world' | 'character' | 'rule' | 'item' | 'event' | string;
+  target: 'character' | 'worldview' | string;
+  keys: string[];
+  secondaryKeys?: string[];
+  content: string;
+  alwaysActive?: boolean;
+  priority?: number;
+}
+
+export interface RonaWorkshopCopilotProposal {
+  mode: 'update' | 'create' | string;
+  summary?: string;
+  character?: Partial<RonaWorkshopCharacterRecord>;
+  worldview?: {
+    name?: string;
+    description?: string;
+    scenario?: string;
+    systemPrompt?: string;
+  };
+  lorebooks?: RonaWorkshopCopilotLoreProposal[];
+  conflicts?: RonaWorkshopCopilotConflict[];
+  [key: string]: unknown;
+}
+
+export interface RonaWorkshopConsultParams {
+  userInput: string;
+  mode?: 'update' | 'create';
+  characterId?: string;
+  character?: Partial<RonaWorkshopCharacterRecord>;
+  worldviewId?: string;
+  presetId?: string;
+  usePresetForAi?: boolean;
+  ragEnabled?: boolean;
+  history?: Array<{
+    id: string;
+    role: 'user' | 'assistant';
+    text: string;
+    createdAt?: string;
+    issueKind?: string;
+  }>;
+  activeProposal?: RonaWorkshopCopilotProposal | null;
+}
+
+export interface RonaWorkshopConsultResult {
+  ok: boolean;
+  aborted?: boolean;
+  reply?: string;
+  proposal?: RonaWorkshopCopilotProposal | null;
+  ragSummary?: {
+    enabled: boolean;
+    totalSelected: number;
+    totalTokens: number;
+    sources: Array<{ title: string; sourceType: string; score: number }>;
+  };
+  issueKind?: 'refusal' | 'parse_error' | 'empty' | 'error';
+  issueDetail?: string;
+  error?: string;
 }
 
 export interface RonaWorkshopCopilotParams {
@@ -1797,6 +1878,12 @@ export interface RonaSdk {
     }>;
     runCopilot: (params: RonaWorkshopCopilotParams) => Promise<RonaWorkshopCopilotResult>;
     listPresets: () => Promise<RonaWorkshopPresetSummary[]>;
+    listWorldviews?: () => Promise<RonaWorkshopWorldviewRecord[]>;
+    saveWorldview?: (
+      worldview: Partial<RonaWorkshopWorldviewRecord> & { name: string }
+    ) => Promise<{ ok: boolean; worldview: RonaWorkshopWorldviewRecord; isNew?: boolean }>;
+    consultCopilot?: (params: RonaWorkshopConsultParams) => Promise<RonaWorkshopConsultResult>;
+    abortCopilot?: () => Promise<{ ok: boolean }>;
   };
   modelHub: {
     getState: () => Promise<RonaModelHubStateSnapshot>;

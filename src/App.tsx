@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Bot,
   Check,
   ChevronDown,
   ChevronUp,
@@ -13,16 +12,13 @@ import {
   Play,
   Plus,
   RefreshCw,
-  RotateCcw,
   Save,
   Search,
-  Sparkles,
   Square,
   Trash2,
   Upload,
   UserPlus,
   Volume2,
-  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -32,22 +28,15 @@ import type {
   RonaVoiceBankEntry,
   RonaWorkshopAssetEntry,
   RonaWorkshopCharacterRecord,
-  RonaWorkshopCopilotResult,
+  RonaWorkshopCopilotLoreProposal,
+  RonaWorkshopCopilotProposal,
   RonaWorkshopLorebookEntry,
   RonaWorkshopPresetSummary,
+  RonaWorkshopWorldviewRecord,
 } from './rona-sdk';
+import { WorkshopAiConsultTab } from './WorkshopAiConsultTab';
 
 type WorkshopTab = 'basic' | 'lorebook' | 'copilot' | 'voice';
-type CopilotMode = 'character_draft' | 'lorebook' | 'enhance_field' | 'chat';
-
-const ENHANCE_FIELD_OPTIONS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: 'firstMessage', label: '첫 인사' },
-  { id: 'personality', label: '성격' },
-  { id: 'scenario', label: '시나리오' },
-  { id: 'description', label: '상세 설정' },
-  { id: 'visualAppearance', label: '외형 태그' },
-  { id: 'systemPrompt', label: '시스템 지침' },
-];
 
 const RESPONSE_LANG_OPTIONS = ['자동', '한국어', 'English', '日本語', '简体中文', 'Français'];
 
@@ -143,14 +132,11 @@ export const App: React.FC = () => {
   const [loreSearch, setLoreSearch] = useState('');
   const [expandedLoreId, setExpandedLoreId] = useState<string | null>(null);
 
-  // Copilot state
+  // AI Consultation & Worldviews state
   const [presets, setPresets] = useState<RonaWorkshopPresetSummary[]>([]);
   const [selectedPresetId, setSelectedPresetId] = useState('');
-  const [copilotMode, setCopilotMode] = useState<CopilotMode>('character_draft');
-  const [copilotTargetField, setCopilotTargetField] = useState('firstMessage');
-  const [copilotPrompt, setCopilotPrompt] = useState('');
-  const [copilotRunning, setCopilotRunning] = useState(false);
-  const [copilotResult, setCopilotResult] = useState<RonaWorkshopCopilotResult | null>(null);
+  const [worldviews, setWorldviews] = useState<RonaWorkshopWorldviewRecord[]>([]);
+  const [selectedWorldviewId, setSelectedWorldviewId] = useState('');
   const [undoSnapshot, setUndoSnapshot] = useState<RonaWorkshopCharacterRecord | null>(null);
 
   // Voice state
@@ -243,15 +229,19 @@ export const App: React.FC = () => {
     setLoading(true);
     setErrorText('');
     try {
-      const [chars, presetList] = await Promise.all([
+      const [chars, presetList, wvList] = await Promise.all([
         window.rona.workshop.listCharacters(),
         window.rona.workshop.listPresets ? window.rona.workshop.listPresets().catch(() => []) : Promise.resolve([]),
+        window.rona.workshop.listWorldviews ? window.rona.workshop.listWorldviews().catch(() => []) : Promise.resolve([]),
       ]);
       const safeChars = Array.isArray(chars) ? chars : [];
+      const safeWvs = Array.isArray(wvList) ? wvList : [];
       setCharacters(safeChars);
       setPresets(Array.isArray(presetList) ? presetList : []);
+      setWorldviews(safeWvs);
       const activePreset = (presetList || []).find((p) => p.active) || presetList?.[0];
       if (activePreset) setSelectedPresetId(activePreset.id);
+      if (safeWvs[0]) setSelectedWorldviewId((prev) => prev || safeWvs[0].id);
 
       const info = window.rona?.info?.get ? await window.rona.info.get().catch(() => null) : null;
       const launchCharId =
@@ -507,63 +497,164 @@ export const App: React.FC = () => {
     );
   }, [loreSearch, lorebook]);
 
-  // Copilot runner
-  const handleRunCopilot = async () => {
-    if (!window.rona?.workshop?.runCopilot) return;
-    if (!copilotPrompt.trim()) {
-      toast('코파일럿에게 전달할 지시 사항을 입력해 주세요.', 'warning');
+  // AI Consultation Apply Handlers (Full / Character / Worldview / Lorebook)
+  const buildCharPatchFromProposal = (
+    prop: RonaWorkshopCopilotProposal,
+    base: RonaWorkshopCharacterRecord
+  ): RonaWorkshopCharacterRecord => {
+    const ch = prop.character;
+    if (!ch) return base;
+    return {
+      ...base,
+      name: ch.name?.trim() || base.name,
+      subtitle: ch.subtitle !== undefined ? ch.subtitle : base.subtitle,
+      tags: Array.isArray(ch.tags) && ch.tags.length > 0 ? ch.tags : base.tags,
+      personality: ch.personality || base.personality,
+      description: ch.description || base.description,
+      scenario: ch.scenario || base.scenario,
+      firstMessage: ch.firstMessage || base.firstMessage,
+      mesExample: ch.mesExample || base.mesExample,
+      visualAppearance: ch.visualAppearance || base.visualAppearance,
+    };
+  };
+
+  const toLoreEntry = (lore: RonaWorkshopCopilotLoreProposal): RonaWorkshopLorebookEntry => ({
+    id: `lore-ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: lore.name || '새 로어북',
+    keys: Array.isArray(lore.keys) ? lore.keys : [],
+    secondaryKeys: Array.isArray(lore.secondaryKeys) ? lore.secondaryKeys : [],
+    content: lore.content || '',
+    enabled: true,
+    alwaysActive: Boolean(lore.alwaysActive),
+    priority: lore.priority ?? 100,
+    insertionOrder: lore.priority ?? 100,
+  });
+
+  const handleApplyCharacterPatch = async (
+    prop: RonaWorkshopCopilotProposal,
+    modeOverride?: 'update' | 'create'
+  ) => {
+    if (!prop.character) return;
+    const isCreate = modeOverride === 'create' || (modeOverride === undefined && prop.mode === 'create');
+    setUndoSnapshot({ ...draft });
+    if (isCreate) {
+      const freshBase = createBlankCharacter();
+      const created = buildCharPatchFromProposal(prop, freshBase);
+      if (selectedWorldviewId) created.worldviewId = selectedWorldviewId;
+      await handleSaveCharacter(created);
+      toast(`새 캐릭터 "${created.name}"을(를) 추가했습니다.`, 'success');
       return;
     }
-    setCopilotRunning(true);
-    setCopilotResult(null);
-    try {
-      const res = await window.rona.workshop.runCopilot({
-        prompt: copilotPrompt.trim(),
-        mode: copilotMode,
-        characterId: draft.id,
-        character: draft,
-        targetField: copilotMode === 'enhance_field' ? copilotTargetField : undefined,
-        presetId: selectedPresetId || undefined,
+    const next = buildCharPatchFromProposal(prop, draft);
+    setDraft(next);
+    setDirty(true);
+    toast('캐릭터 변경안을 반영했습니다. 저장 버튼으로 확정해 주세요.', 'success');
+  };
+
+  const handleApplyWorldviewPatch = async (prop: RonaWorkshopCopilotProposal) => {
+    const wvPatch = prop.worldview;
+    if (!wvPatch || !window.rona?.workshop?.saveWorldview) {
+      toast('세계관 저장 기능을 사용할 수 없습니다.', 'warning');
+      return;
+    }
+    const existing = worldviews.find((w) => w.id === (selectedWorldviewId || draft.worldviewId));
+    const payload: Partial<RonaWorkshopWorldviewRecord> & { name: string } = {
+      ...(existing || {}),
+      name: wvPatch.name?.trim() || existing?.name || `${draft.name || '새'} 세계관`,
+      description: wvPatch.description || existing?.description || '',
+      scenario: wvPatch.scenario || existing?.scenario || '',
+      systemPrompt: wvPatch.systemPrompt || existing?.systemPrompt || '',
+    };
+    const res = await window.rona.workshop.saveWorldview(payload);
+    if (res?.ok && res.worldview) {
+      const savedWv = res.worldview;
+      setWorldviews((prev) => {
+        const has = prev.some((w) => w.id === savedWv.id);
+        return has ? prev.map((w) => (w.id === savedWv.id ? savedWv : w)) : [savedWv, ...prev];
       });
-      setCopilotResult(res);
-      if (!res?.ok) {
-        toast(res?.error || '코파일럿 생성에 실패했습니다.', 'error');
-      } else {
-        toast('코파일럿 초안을 생성했습니다.', 'success');
-      }
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '코파일럿 호출 중 오류가 발생했습니다.', 'error');
-    } finally {
-      setCopilotRunning(false);
+      setSelectedWorldviewId(savedWv.id);
+      patchDraft({ worldviewId: savedWv.id });
+      toast(`세계관 "${savedWv.name}"을(를) 저장하고 연결했습니다.`, 'success');
     }
   };
 
-  const applyCopilotDraft = () => {
-    if (!copilotResult) return;
+  const handleApplyLoreProposal = async (lore: RonaWorkshopCopilotLoreProposal) => {
+    const entry = toLoreEntry(lore);
+    if (lore.target === 'worldview' && window.rona?.workshop?.saveWorldview) {
+      const existing = worldviews.find((w) => w.id === (selectedWorldviewId || draft.worldviewId));
+      if (existing) {
+        const updatedWv = {
+          ...existing,
+          lorebook: [entry, ...(existing.lorebook || [])],
+        };
+        const res = await window.rona.workshop.saveWorldview(updatedWv);
+        if (res?.ok && res.worldview) {
+          setWorldviews((prev) => prev.map((w) => (w.id === res.worldview.id ? res.worldview : w)));
+          toast(`공유 세계관에 로어북 "${entry.name}"을(를) 추가했습니다.`, 'success');
+          return;
+        }
+      }
+    }
     setUndoSnapshot({ ...draft });
-    if (copilotResult.draft) {
-      patchDraft({
-        ...copilotResult.draft,
-        id: draft.id,
-        avatar: draft.avatar,
-        assets: draft.assets,
-        lorebook:
-          Array.isArray(copilotResult.draft.lorebook) && copilotResult.draft.lorebook.length > 0
-            ? [...copilotResult.draft.lorebook, ...(draft.lorebook || [])]
-            : draft.lorebook,
+    patchDraft({ lorebook: [entry, ...(draft.lorebook || [])] });
+    toast(`로어북 "${entry.name}"을(를) 추가했습니다.`, 'success');
+  };
+
+  const handleApplyFullProposal = async (
+    prop: RonaWorkshopCopilotProposal,
+    modeOverride?: 'update' | 'create'
+  ) => {
+    const isCreate = modeOverride === 'create' || (modeOverride === undefined && prop.mode === 'create');
+    setUndoSnapshot({ ...draft });
+
+    let linkedWvId = selectedWorldviewId || draft.worldviewId || '';
+    if (prop.worldview && window.rona?.workshop?.saveWorldview) {
+      const existingWv = worldviews.find((w) => w.id === linkedWvId);
+      const wvLore = (prop.lorebooks || [])
+        .filter((l) => l.target === 'worldview')
+        .map(toLoreEntry);
+      const res = await window.rona.workshop.saveWorldview({
+        ...(existingWv || {}),
+        name: prop.worldview.name?.trim() || existingWv?.name || `${prop.character?.name || draft.name} 세계관`,
+        description: prop.worldview.description || existingWv?.description || '',
+        scenario: prop.worldview.scenario || existingWv?.scenario || '',
+        systemPrompt: prop.worldview.systemPrompt || existingWv?.systemPrompt || '',
+        lorebook: [...wvLore, ...(existingWv?.lorebook || [])],
       });
-      toast('코파일럿 초안을 캐릭터에 적용했습니다.', 'success');
+      if (res?.ok && res.worldview) {
+        linkedWvId = res.worldview.id;
+        setWorldviews((prev) => {
+          const has = prev.some((w) => w.id === res.worldview.id);
+          return has ? prev.map((w) => (w.id === res.worldview.id ? res.worldview : w)) : [res.worldview, ...prev];
+        });
+        setSelectedWorldviewId(linkedWvId);
+      }
+    }
+
+    const charLores = (prop.lorebooks || [])
+      .filter((l) => l.target !== 'worldview' || !linkedWvId)
+      .map(toLoreEntry);
+
+    if (isCreate && prop.character) {
+      const freshBase = createBlankCharacter();
+      const created = buildCharPatchFromProposal(prop, freshBase);
+      created.lorebook = [...charLores, ...(created.lorebook || [])];
+      if (linkedWvId) created.worldviewId = linkedWvId;
+      await handleSaveCharacter(created);
+      toast(`새 캐릭터 "${created.name}"과(와) 설정을 모두 적용했습니다.`, 'success');
       return;
     }
-    if (Array.isArray(copilotResult.lorebook) && copilotResult.lorebook.length > 0) {
-      patchDraft({ lorebook: [...copilotResult.lorebook, ...(draft.lorebook || [])] });
-      toast(`로어북 ${copilotResult.lorebook.length}개를 추가했습니다.`, 'success');
-      return;
+
+    let next = prop.character ? buildCharPatchFromProposal(prop, draft) : { ...draft };
+    if (charLores.length > 0) {
+      next = { ...next, lorebook: [...charLores, ...(next.lorebook || [])] };
     }
-    if (copilotMode === 'enhance_field' && copilotResult.text) {
-      patchDraft({ [copilotTargetField]: copilotResult.text });
-      toast('선택한 항목에 결과를 적용했습니다.', 'success');
+    if (linkedWvId) {
+      next = { ...next, worldviewId: linkedWvId };
     }
+    setDraft(next);
+    setDirty(true);
+    toast('검토 카드의 전체 제안을 반영했습니다. 저장 버튼으로 확정해 주세요.', 'success');
   };
 
   const handleUndoCopilot = () => {
@@ -571,7 +662,7 @@ export const App: React.FC = () => {
     setDraft(undoSnapshot);
     setUndoSnapshot(null);
     setDirty(true);
-    toast('코파일럿 적용 이전 상태로 되돌렸습니다.', 'info');
+    toast('적용 이전 상태로 되돌렸습니다.', 'info');
   };
 
   // Voice handlers
@@ -745,20 +836,20 @@ export const App: React.FC = () => {
         </div>
 
         {/* Section Tabs */}
-        <div className="mx-auto mt-3 grid max-w-4xl grid-cols-4 gap-1 rounded-xl bg-[var(--kora-surface-2)] p-1">
+        <div className="mx-auto mt-2.5 grid max-w-4xl grid-cols-4 gap-1 rounded-xl bg-[var(--kora-surface-2)] p-1">
           {(
             [
               { id: 'basic', label: '기본 정보' },
               { id: 'lorebook', label: `로어북 · ${lorebook.length}` },
-              { id: 'copilot', label: '코파일럿' },
-              { id: 'voice', label: '보이스' },
+              { id: 'copilot', label: 'AI 상담' },
+              { id: 'voice', label: '목소리' },
             ] as const
           ).map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`min-h-[44px] truncate rounded-lg px-1 text-xs font-semibold transition-colors ${
+              className={`h-9 truncate rounded-lg px-1 text-xs font-semibold transition-colors ${
                 tab === item.id
                   ? 'bg-[var(--kora-accent)] text-[var(--kora-accent-ink)]'
                   : 'text-[var(--kora-text-secondary)]'
@@ -1326,172 +1417,22 @@ export const App: React.FC = () => {
             )}
           </section>
         ) : tab === 'copilot' ? (
-          <section className="space-y-4">
-            <div className="kora-surface rounded-2xl p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-sm font-bold">
-                  <Bot className="h-5 w-5 text-amber-500" />
-                  <span>AI 제작 코파일럿</span>
-                </div>
-                {undoSnapshot && (
-                  <button
-                    type="button"
-                    onClick={handleUndoCopilot}
-                    className="kora-btn-glass flex min-h-[40px] items-center gap-1 rounded-xl px-3 text-xs font-semibold"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>적용 되돌리기</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Mode Chips */}
-              <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { id: 'character_draft', label: '캐릭터 초안 생성' },
-                    { id: 'lorebook', label: '로어북 자동 생성' },
-                    { id: 'enhance_field', label: '항목 다듬기' },
-                    { id: 'chat', label: '자유 아이디어 상담' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setCopilotMode(m.id)}
-                    className={`min-h-[40px] rounded-xl px-3 text-xs font-semibold ${
-                      copilotMode === m.id
-                        ? 'bg-[var(--kora-accent)] text-[var(--kora-accent-ink)]'
-                        : 'kora-btn-glass text-[var(--kora-text-secondary)]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                {presets.length > 0 && (
-                  <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-[var(--kora-text-secondary)]">사용 프리셋</span>
-                    <select
-                      value={selectedPresetId}
-                      onChange={(e) => setSelectedPresetId(e.target.value)}
-                      className="kora-input min-h-[44px] w-full rounded-xl px-3 text-sm"
-                    >
-                      {presets.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-
-                {copilotMode === 'enhance_field' && (
-                  <label className="block space-y-1">
-                    <span className="text-xs font-semibold text-[var(--kora-text-secondary)]">다듬을 항목</span>
-                    <select
-                      value={copilotTargetField}
-                      onChange={(e) => setCopilotTargetField(e.target.value)}
-                      className="kora-input min-h-[44px] w-full rounded-xl px-3 text-sm"
-                    >
-                      {ENHANCE_FIELD_OPTIONS.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-              </div>
-
-              <textarea
-                rows={4}
-                value={copilotPrompt}
-                onChange={(e) => setCopilotPrompt(e.target.value)}
-                placeholder="만들고 싶은 캐릭터 컨셉, 분위기, 말투나 추가할 세계관 아이디어를 자유롭게 적어 주세요."
-                className="kora-input w-full rounded-xl p-3 text-sm leading-relaxed"
-              />
-
-              <button
-                type="button"
-                disabled={copilotRunning}
-                onClick={() => void handleRunCopilot()}
-                className="kora-btn-primary flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl text-sm font-bold"
-              >
-                {copilotRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-                <span>{copilotRunning ? '초안 생성 중...' : '코파일럿 실행'}</span>
-              </button>
-            </div>
-
-            {copilotResult && (
-              <div className="kora-surface rounded-2xl p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-sm font-bold">
-                    <Sparkles className="h-4 w-4 text-[var(--kora-accent)]" />
-                    <span>생성 결과</span>
-                  </div>
-                  {copilotResult.ok &&
-                    (copilotResult.draft ||
-                      (copilotResult.lorebook && copilotResult.lorebook.length > 0) ||
-                      (copilotMode === 'enhance_field' && copilotResult.text)) && (
-                      <button
-                        type="button"
-                        onClick={applyCopilotDraft}
-                        className="kora-btn-primary flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold"
-                      >
-                        <Check className="h-4 w-4" />
-                        <span>현재 캐릭터에 적용</span>
-                      </button>
-                    )}
-                </div>
-
-                {copilotResult.draft ? (
-                  <div className="space-y-2 text-xs">
-                    {copilotResult.draft.name && (
-                      <div className="kora-glass-tile rounded-xl p-2.5">
-                        <span className="font-bold">이름 · </span>
-                        {copilotResult.draft.name}
-                      </div>
-                    )}
-                    {copilotResult.draft.personality && (
-                      <div className="kora-glass-tile rounded-xl p-2.5 whitespace-pre-wrap">
-                        <div className="font-bold mb-1">성격</div>
-                        {copilotResult.draft.personality}
-                      </div>
-                    )}
-                    {copilotResult.draft.firstMessage && (
-                      <div className="kora-glass-tile rounded-xl p-2.5 whitespace-pre-wrap">
-                        <div className="font-bold mb-1">첫 인사</div>
-                        {copilotResult.draft.firstMessage}
-                      </div>
-                    )}
-                    {copilotResult.draft.description && (
-                      <div className="kora-glass-tile rounded-xl p-2.5 whitespace-pre-wrap">
-                        <div className="font-bold mb-1">상세 설정</div>
-                        {copilotResult.draft.description}
-                      </div>
-                    )}
-                  </div>
-                ) : copilotResult.lorebook && copilotResult.lorebook.length > 0 ? (
-                  <div className="space-y-2">
-                    {copilotResult.lorebook.map((item, i) => (
-                      <div key={item.id || i} className="kora-glass-tile rounded-xl p-3 text-xs space-y-1">
-                        <div className="font-bold">{item.name || `로어북 ${i + 1}`}</div>
-                        <div className="text-[var(--kora-accent-text)]">{item.keys.join(', ')}</div>
-                        <p className="whitespace-pre-wrap text-[var(--kora-text-secondary)]">{item.content}</p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--kora-text-secondary)]">
-                    {copilotResult.text || copilotResult.error || '응답이 비어 있습니다.'}
-                  </p>
-                )}
-              </div>
-            )}
-          </section>
+          <WorkshopAiConsultTab
+            activeChar={draft}
+            worldviews={worldviews}
+            selectedWorldviewId={selectedWorldviewId || draft.worldviewId || ''}
+            onSelectWorldviewId={setSelectedWorldviewId}
+            presets={presets}
+            selectedPresetId={selectedPresetId}
+            onSelectPresetId={setSelectedPresetId}
+            hasUndoSnapshot={Boolean(undoSnapshot)}
+            onUndo={handleUndoCopilot}
+            onApplyFullProposal={handleApplyFullProposal}
+            onApplyCharacterPatch={handleApplyCharacterPatch}
+            onApplyWorldviewPatch={handleApplyWorldviewPatch}
+            onApplyLoreProposal={handleApplyLoreProposal}
+            onToast={toast}
+          />
         ) : (
           <section className="space-y-4">
             <div className="kora-surface rounded-2xl p-4 space-y-4">
@@ -1535,16 +1476,16 @@ export const App: React.FC = () => {
                   }
                   className="kora-input min-h-[44px] w-full rounded-xl px-3 text-sm"
                 >
-                  <option value="inherit">전역 기본 음성 따름</option>
-                  <option value="cloned_voice">보이스 뱅크 복제 음성</option>
-                  <option value="preset_voice">기본 한국어 화자 선택</option>
-                  <option value="elevenlabs_direct">ElevenLabs 보이스 직접 지정</option>
+                  <option value="inherit">기본 목소리 따름</option>
+                  <option value="cloned_voice">내 목소리 (무료로 사용)</option>
+                  <option value="preset_voice">기본 한국어 목소리</option>
+                  <option value="elevenlabs_direct">일레븐랩스 목소리 직접 지정</option>
                 </select>
               </label>
 
               {voiceProfile.mode === 'cloned_voice' && (
                 <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-[var(--kora-text-secondary)]">등록된 복제 보이스</span>
+                  <span className="text-xs font-semibold text-[var(--kora-text-secondary)]">목소리 보관함</span>
                   <select
                     value={voiceProfile.voiceBankId || voiceProfile.localVoiceBlobId || ''}
                     onChange={(e) => {
