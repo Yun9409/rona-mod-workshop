@@ -1045,6 +1045,18 @@ export interface RonaWorkshopCharacterRecord {
   visualOutfits?: RonaWorkshopVisualOutfit[];
   lorebook?: RonaWorkshopLorebookEntry[];
   assets?: RonaWorkshopAssetEntry[];
+  expressionImages?: Record<
+    string,
+    {
+      emotionKey: string;
+      dataUrl: string;
+      label?: string;
+      prompt?: string;
+      expressionTags?: string;
+      seed?: number;
+      updatedAt: string;
+    }
+  >;
   voiceProfile?: RonaCharacterVoiceProfile;
   worldviewId?: string;
   responseLang?: string;

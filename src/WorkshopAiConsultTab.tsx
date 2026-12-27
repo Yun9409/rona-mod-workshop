@@ -431,7 +431,7 @@ export const WorkshopAiConsultTab: React.FC<WorkshopAiConsultTabProps> = ({
             value={selectedWorldviewId}
             onChange={(e) => onSelectWorldviewId(e.target.value)}
             aria-label="연결 세계관 선택"
-            className="kora-input h-8 px-2.5 rounded-lg text-xs flex-1 min-w-[140px]"
+            className="kora-input min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs flex-1 min-w-[140px]"
           >
             <option value="">연결 세계관 없음</option>
             {worldviews.map((wv) => (
@@ -453,7 +453,7 @@ export const WorkshopAiConsultTab: React.FC<WorkshopAiConsultTabProps> = ({
                 }
               }}
               aria-label="상담 프리셋"
-              className="kora-input h-8 px-2.5 rounded-lg text-xs max-w-[160px]"
+              className="kora-input min-h-[44px] px-3.5 py-2.5 rounded-xl text-xs max-w-[180px]"
             >
               <option value="">기본 상담 설정</option>
               {presets.map((p) => (

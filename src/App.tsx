@@ -455,16 +455,27 @@ export const App: React.FC = () => {
     if (!file) return;
     const { dataUrl } = await readFileAsBase64(file);
     const label = newAssetName.trim() || file.name.replace(/\.[^.]+$/, '');
-    const entry: RonaWorkshopAssetEntry = {
-      id: `asset-${Date.now()}`,
-      name: label,
-      type: 'emotion',
-      ext: file.name.split('.').pop() || 'png',
-      dataUrl,
+    const normKey = label
+      .trim()
+      .toLowerCase()
+      .replace(/\.[a-z0-9]+$/i, '')
+      .replace(/[\s-]+/g, '_');
+    const nextExpressions = {
+      ...(draft.expressionImages || {}),
+      ...(normKey
+        ? {
+            [normKey]: {
+              emotionKey: normKey,
+              label,
+              dataUrl,
+              updatedAt: new Date().toISOString(),
+            },
+          }
+        : {}),
     };
-    patchDraft({ assets: [...(draft.assets || []), entry] });
+    patchDraft({ expressionImages: nextExpressions });
     setNewAssetName('');
-    toast(`감정 에셋 ${label} 항목을 추가했습니다.`, 'success');
+    toast(`표정 에셋 '${label}'을(를) 캐릭터에 즉시 등록했습니다.`, 'success');
   };
 
   // Lorebook helpers
@@ -1169,59 +1180,109 @@ export const App: React.FC = () => {
                 ))}
               </div>
 
-              {/* Emotion Assets */}
-              <div className="space-y-2">
-                <span className="text-xs font-bold text-[var(--kora-text-secondary)]">
-                  감정 에셋 · {(draft.assets || []).length}개
-                </span>
+              {/* Synced Official Expression Assets + Legacy Card Assets */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[var(--kora-text-secondary)]">
+                    표정 에셋 · 자동 연동 ({Object.keys(draft.expressionImages || {}).length}컷)
+                  </span>
+                  <span className="text-[11px] text-[var(--kora-text-muted)]">
+                    에셋 스튜디오 · 채팅과 즉시 공유
+                  </span>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
                     value={newAssetName}
                     onChange={(e) => setNewAssetName(e.target.value)}
-                    placeholder="감정 이름 예: smile, blush"
-                    className="kora-input min-h-[44px] min-w-0 flex-1 rounded-xl px-3 text-sm"
+                    placeholder="표정 키 입력 예: happy, shy, smile"
+                    className="kora-input min-h-[44px] min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-sm"
                   />
                   <button
                     type="button"
                     onClick={() => assetInputRef.current?.click()}
-                    className="kora-btn-glass flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
+                    className="kora-btn-glass flex min-h-[44px] items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold"
                   >
                     <Upload className="h-4 w-4" />
-                    <span>에셋 추가</span>
+                    <span>표정 추가</span>
                   </button>
                 </div>
-                {(draft.assets || []).length > 0 && (
+                {Object.keys(draft.expressionImages || {}).length > 0 ? (
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                    {(draft.assets || []).map((asset, idx) => (
+                    {Object.entries(draft.expressionImages || {}).map(([exprKey, expr]) => (
                       <div
-                        key={asset.id || `${asset.name}-${idx}`}
+                        key={exprKey}
                         className="kora-glass-tile relative overflow-hidden rounded-xl p-1.5"
                       >
                         <div className="aspect-square overflow-hidden rounded-lg bg-[var(--kora-surface-3)]">
-                          {asset.dataUrl || asset.url ? (
+                          {expr?.dataUrl ? (
                             <img
-                              src={asset.dataUrl || asset.url}
-                              alt={asset.name}
+                              src={expr.dataUrl}
+                              alt={expr.label || exprKey}
                               className="h-full w-full object-cover"
                             />
                           ) : null}
                         </div>
-                        <p className="mt-1 truncate text-center text-[11px] font-medium">{asset.name}</p>
+                        <p className="mt-1 truncate text-center text-[11px] font-medium">
+                          {expr?.label || exprKey}
+                        </p>
                         <button
                           type="button"
-                          onClick={() =>
-                            patchDraft({
-                              assets: (draft.assets || []).filter((_, i) => i !== idx),
-                            })
-                          }
-                          aria-label="에셋 제거"
+                          onClick={() => {
+                            const nextMap = { ...(draft.expressionImages || {}) };
+                            delete nextMap[exprKey];
+                            patchDraft({ expressionImages: nextMap });
+                          }}
+                          aria-label="표정 에셋 제거"
                           className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--kora-text-muted)]">
+                    에셋 스튜디오에서 표정을 생성하거나 위에서 직접 업로드하면 이 자리에 자동으로 표시됩니다.
+                  </p>
+                )}
+
+                {(draft.assets || []).length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-[var(--kora-border)]">
+                    <span className="text-[11px] font-semibold text-[var(--kora-text-muted)]">
+                      카드 추가 에셋 · {(draft.assets || []).length}개
+                    </span>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {(draft.assets || []).map((asset, idx) => (
+                        <div
+                          key={asset.id || `${asset.name}-${idx}`}
+                          className="kora-glass-tile relative overflow-hidden rounded-xl p-1.5"
+                        >
+                          <div className="aspect-square overflow-hidden rounded-lg bg-[var(--kora-surface-3)]">
+                            {asset.dataUrl || asset.url ? (
+                              <img
+                                src={asset.dataUrl || asset.url}
+                                alt={asset.name}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : null}
+                          </div>
+                          <p className="mt-1 truncate text-center text-[11px] font-medium">{asset.name}</p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              patchDraft({
+                                assets: (draft.assets || []).filter((_, i) => i !== idx),
+                              })
+                            }
+                            aria-label="에셋 제거"
+                            className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-black/65 text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1487,7 +1548,7 @@ export const App: React.FC = () => {
                   className="kora-input min-h-[44px] w-full rounded-xl px-3 text-sm"
                 >
                   <option value="inherit">기본 목소리 따름</option>
-                  <option value="cloned_voice">내 목소리 (무료로 사용)</option>
+                  <option value="cloned_voice">내 목소리</option>
                   <option value="preset_voice">기본 한국어 목소리</option>
                   <option value="elevenlabs_direct">일레븐랩스 목소리 직접 지정</option>
                 </select>

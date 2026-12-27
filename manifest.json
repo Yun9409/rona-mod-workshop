@@ -2,7 +2,7 @@
   "schemaVersion": "1.0",
   "id": "rona-mod-workshop",
   "name": "공방",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "tagline": "AI 상담 캐릭터·세계관·로어북 제작 공방",
   "description": "AI 상담으로 캐릭터·세계관·로어북을 대화하며 자동 작성하고, 카드 편집·가져오기·내보내기 및 목소리 연결을 지원하는 공방",
   "icon": "book",
@@ -14,5 +14,13 @@
   "slot": "workshop",
   "repo": "Yun9409/rona-mod-workshop",
   "minBridgeVersion": "1.4.0",
-  "permissions": ["characters", "voice", "llm", "images", "gallery", "storage.shared", "ui"]
+  "permissions": [
+    "characters",
+    "voice",
+    "llm",
+    "images",
+    "gallery",
+    "storage.shared",
+    "ui"
+  ]
 }
