@@ -244,10 +244,20 @@ export const App: React.FC = () => {
       if (safeWvs[0]) setSelectedWorldviewId((prev) => prev || safeWvs[0].id);
 
       const info = window.rona?.info?.get ? await window.rona.info.get().catch(() => null) : null;
-      const launchCharId =
+      const launchPayload =
         info?.launchPayload && typeof info.launchPayload === 'object'
-          ? String((info.launchPayload as Record<string, unknown>).characterId || '')
-          : '';
+          ? (info.launchPayload as Record<string, unknown>)
+          : null;
+      const launchCharId = launchPayload ? String(launchPayload.characterId || '') : '';
+      const launchInitialTab = launchPayload ? String(launchPayload.initialTab || '') : '';
+      if (
+        launchInitialTab === 'basic' ||
+        launchInitialTab === 'lorebook' ||
+        launchInitialTab === 'copilot' ||
+        launchInitialTab === 'voice'
+      ) {
+        setTab(launchInitialTab);
+      }
       const initialTarget =
         (launchCharId && safeChars.find((c) => c.id === launchCharId)) || safeChars[0];
       if (initialTarget) {
