@@ -35,6 +35,7 @@ import type {
   RonaWorkshopWorldviewRecord,
 } from './rona-sdk';
 import { WorkshopAiConsultTab } from './WorkshopAiConsultTab';
+import { AnchoredPortalPopover } from './AnchoredPortalPopover';
 
 type WorkshopTab = 'basic' | 'lorebook' | 'copilot' | 'voice';
 
@@ -119,6 +120,7 @@ export const App: React.FC = () => {
   const [charSearch, setCharSearch] = useState('');
   const [confirmDeleteChar, setConfirmDeleteChar] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportMenuAnchorEl, setExportMenuAnchorEl] = useState<HTMLElement | null>(null);
   const [busyExport, setBusyExport] = useState(false);
   const [errorText, setErrorText] = useState('');
 
@@ -178,6 +180,10 @@ export const App: React.FC = () => {
       } catch {}
     };
   }, []);
+
+  useEffect(() => {
+    if (!exportMenuOpen) setExportMenuAnchorEl(null);
+  }, [exportMenuOpen]);
 
   // Hardware back handler
   useEffect(() => {
@@ -811,37 +817,61 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 disabled={busyExport}
-                onClick={() => setExportMenuOpen((v) => !v)}
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (exportMenuOpen) {
+                    setExportMenuOpen(false);
+                    setExportMenuAnchorEl(null);
+                  } else {
+                    setExportMenuAnchorEl(e.currentTarget);
+                    setExportMenuOpen(true);
+                  }
+                }}
                 aria-label="카드 내보내기"
                 className="kora-btn-glass flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl"
               >
                 {busyExport ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               </button>
-              {exportMenuOpen && (
-                <div className="absolute right-0 top-12 z-30 w-44 rounded-2xl border border-[var(--kora-border-strong)] bg-[var(--kora-surface-modal)] p-1.5 shadow-xl">
-                  <button
-                    type="button"
-                    onClick={() => void handleExportCard('png')}
-                    className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-xs font-semibold hover:bg-[var(--kora-surface-2)]"
-                  >
-                    PNG 카드로 내보내기
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleExportCard('charx')}
-                    className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-xs font-semibold hover:bg-[var(--kora-surface-2)]"
-                  >
-                    CHARX 패키지로 내보내기
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleExportCard('json')}
-                    className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-xs font-semibold hover:bg-[var(--kora-surface-2)]"
-                  >
-                    JSON 데이터로 내보내기
-                  </button>
-                </div>
-              )}
+              <AnchoredPortalPopover
+                open={exportMenuOpen}
+                anchorEl={exportMenuAnchorEl}
+                onClose={() => {
+                  setExportMenuOpen(false);
+                  setExportMenuAnchorEl(null);
+                }}
+                align="end"
+                side="bottom"
+                role="menu"
+                ariaLabel="카드 내보내기 형식"
+                className="w-44 rounded-2xl border border-[var(--kora-border-strong)] bg-[var(--kora-surface-modal)] backdrop-blur-xl p-1.5 shadow-xl"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleExportCard('png')}
+                  className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-xs font-semibold hover:bg-[var(--kora-surface-2)]"
+                >
+                  PNG 카드로 내보내기
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleExportCard('charx')}
+                  className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-xs font-semibold hover:bg-[var(--kora-surface-2)]"
+                >
+                  CHARX 패키지로 내보내기
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void handleExportCard('json')}
+                  className="flex min-h-[44px] w-full items-center rounded-xl px-3 text-left text-xs font-semibold hover:bg-[var(--kora-surface-2)]"
+                >
+                  JSON 데이터로 내보내기
+                </button>
+              </AnchoredPortalPopover>
             </div>
 
             <button
